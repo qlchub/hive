@@ -140,38 +140,37 @@ func (r *Registry) DispatchMessage(id ID, msg Message) error {
 
 	r.mu.RLock()
 	proc, found := r.processes[idStr]
+	if found {
+		err := proc.sendMessage(msg)
+		r.mu.RUnlock()
+		return err
+	}
 	r.mu.RUnlock()
 
-	if found {
-		return proc.sendMessage(msg)
-	}
-
 	r.mu.Lock()
-	proc, found = r.processes[idStr]
-	if found {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if proc, found = r.processes[idStr]; found {
 		return proc.sendMessage(msg)
 	}
 
 	if r.registryCtx.Err() != nil {
-		r.mu.Unlock()
 		return fmt.Errorf("hive.Registry.DispatchMessage: registry is shutting down, cannot create new actor [actor_id=%s]", id.String())
 	}
 
 	au, typeFound := r.actorTypes[id.Type]
 	if !typeFound {
-		r.mu.Unlock()
 		return fmt.Errorf("hive.Registry.DispatchMessage: actor type not registered [actor_type=%s]", id.Type)
 	}
 
 	proc = newProcess(r, id, au, r.registryCtx, r)
+	if msg != nil {
+		if err := proc.sendMessage(msg); err != nil {
+			proc.processCancel()
+			return err
+		}
+	}
 	r.processes[idStr] = proc
-
-	r.processWg.Go(func() {
-		proc.run(msg)
-	})
-
-	r.mu.Unlock()
+	r.processWg.Go(proc.run)
 	return nil
 }
 
@@ -200,7 +199,9 @@ func (r *Registry) removeProcess(actorID ID) {
 // a sync.WaitGroup for all actor goroutines to finish.
 func (r *Registry) GracefulStop() {
 	r.logger.Debug("hive.Registry.GracefulStop: registry stopping")
+	r.mu.Lock()
 	r.registryCancel()
+	r.mu.Unlock()
 	r.processWg.Wait()
 	r.logger.Debug("hive.Registry.GracefulStop: registry stopped")
 }
@@ -240,9 +241,7 @@ func (r *Registry) RunActor(actorType Type) (ID, error) {
 	newActorID := NewID(actorType, EntityID(r.generateUniqueUID()))
 	proc := newProcess(r, newActorID, actorUnit, r.registryCtx, r)
 	r.processes[newActorID.String()] = proc
-	r.processWg.Go(func() {
-		proc.run(nil)
-	})
+	r.processWg.Go(proc.run)
 
 	return newActorID, nil
 }

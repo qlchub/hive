@@ -49,33 +49,12 @@ func newProcess(reg *Registry, id ID, actorUnit actorUnit, registryCtx context.C
 
 // run is the main goroutine for an actor process.
 // It starts the actor's message processing loop (for simple actors) or its custom loop (for looping actors).
-// It handles the initial message delivery and ensures cleanup (decrementing wait group, removing from registry) upon termination.
 // This method is intended to be run in a separate goroutine.
-//
-// Parameters:
-//   - initialMessage: The first message to be delivered to the actor. This is typically the message
-//     that triggered the actor's creation. It can be nil if the actor is started without an initial message.
-func (p *process) run(initialMessage Message) {
+func (p *process) run() {
 	defer p.registry.removeProcess(p.actorID)
-	defer func() {
-		close(p.msgCh)
-		p.actorCtx.Logger().Debug("hive.process.run: process loop finished")
-	}()
-	defer p.processCancel()
+	defer p.shutdown()
 
 	p.actorCtx.Logger().Debug("hive.process.run: process loop started")
-
-	if initialMessage != nil {
-		select {
-		case p.msgCh <- initialMessage:
-		case <-p.actorCtx.ProcessCtx().Done():
-			p.actorCtx.Logger().Error("hive.process.run: failed to send initial message to actor, process shutting down")
-			return
-		default:
-			p.actorCtx.Logger().Error("hive.process.run: failed to send initial message to actor, mailbox full or closed")
-			return
-		}
-	}
 
 	if p.isLooping {
 		looper := p.actorLogic.(LoopingActor).NewActorLoop(p.actorCtx)
@@ -86,34 +65,63 @@ func (p *process) run(initialMessage Message) {
 		return
 	}
 
-	simpleActor := p.actorLogic.(Actor)
-	handleMessage := func(msg Message) {
-		defer func() {
-			if r := recover(); r != nil {
-				p.actorCtx.Logger().Error("hive.process.run: actor panicked, restarting", "panic", r)
-				p.actorLogic = p.producer()
-				simpleActor = p.actorLogic.(Actor)
-			}
-		}()
-
-		if err := simpleActor.HandleMessage(p.actorCtx, msg); err != nil {
-			p.actorCtx.Logger().Error("hive.process.run: actor message handler error", slog.Any("error", err))
-		}
-	}
-
-	for {
-		select {
-		case msg, ok := <-p.msgCh:
-			if !ok {
-				p.actorCtx.Logger().Debug("hive.process.run: actor message channel closed, stopping")
-				return
-			}
-			handleMessage(msg)
-		case <-p.actorCtx.ProcessCtx().Done():
-			p.actorCtx.Logger().Debug("hive.process.run: actor stopping due to process context done")
+	for p.runInstance() {
+		p.actorCtx.scheduler.stop()
+		if p.actorCtx.ProcessCtx().Err() != nil {
 			return
 		}
+		p.actorLogic = p.producer()
 	}
+}
+
+func (p *process) shutdown() {
+	p.processCancel()
+	p.registry.mu.Lock()
+	close(p.msgCh)
+	p.registry.mu.Unlock()
+
+	if !p.isLooping {
+		for msg := range p.msgCh {
+			if req, ok := msg.(interface{ rejectQueued() bool }); ok && !req.rejectQueued() {
+				p.actorCtx.Logger().Error("hive.process.shutdown: cannot deliver queued request cancellation")
+			}
+		}
+		p.actorCtx.scheduler.stop()
+	}
+	p.actorCtx.Logger().Debug("hive.process.run: process loop finished")
+}
+
+func (p *process) runInstance() (restart bool) {
+	actor := p.actorLogic.(Actor)
+	ctx := p.actorCtx
+	s := &scheduler{}
+	ctx.scheduler = s
+	defer func() {
+		if v := recover(); v != nil {
+			ctx.Logger().Error("hive.process.run: actor panicked, restarting", "panic", v)
+			restart = true
+		}
+	}()
+
+	for ctx.ProcessCtx().Err() == nil {
+		select {
+		case msg := <-p.msgCh:
+			if err := actor.HandleMessage(ctx, msg); err != nil {
+				ctx.Logger().Error("hive.process.run: actor message handler error", slog.Any("error", err))
+			}
+			if !s.changed {
+				continue
+			}
+		case <-s.wake:
+		case <-s.due:
+		case result := <-s.done:
+			s.finish(ctx, result)
+		case <-ctx.ProcessCtx().Done():
+			return false
+		}
+		s.dispatch(ctx)
+	}
+	return false
 }
 
 // sendMessage attempts to send a message to the actor's mailbox (msgCh).
@@ -123,21 +131,14 @@ func (p *process) run(initialMessage Message) {
 //   - nil: If the message was successfully sent to the actor's mailbox.
 //   - error: If the actor's process is shutting down or if the mailbox is full,
 //     in which case the message is not delivered.
-func (p *process) sendMessage(msg Message) (err error) {
-	actorIDStr := p.actorID.String()
-
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("hive.process.sendMessage: failed to send message, actor may be shutting down [actor_id=%s]", actorIDStr)
-		}
-	}()
-
+func (p *process) sendMessage(msg Message) error {
+	if p.actorCtx.ProcessCtx().Err() != nil {
+		return fmt.Errorf("hive.process.sendMessage: actor failed to send message: process shutting down [actor_id=%s]", p.actorID)
+	}
 	select {
 	case p.msgCh <- msg:
 		return nil
-	case <-p.actorCtx.ProcessCtx().Done():
-		return fmt.Errorf("hive.process.sendMessage: actor failed to send message: process shutting down [actor_id=%s]", actorIDStr)
 	default:
-		return fmt.Errorf("hive.process.sendMessage: actor mailbox is full [actor_id=%s]", actorIDStr)
+		return fmt.Errorf("hive.process.sendMessage: actor mailbox is full [actor_id=%s]", p.actorID)
 	}
 }

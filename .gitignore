@@ -1,2 +1,4 @@
 coverage.txt
 /mock_*_test.go
+
+.gograph/

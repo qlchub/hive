@@ -10,6 +10,15 @@ type Request[Q, T any] struct {
 	Payload Q
 }
 
+func (r *Request[Q, T]) rejectQueued() bool {
+	select {
+	case r.Response() <- DataResponse[T]{Error: context.Canceled}:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *Registry) Ask[T, Q any](ctx context.Context, id ID, payload Q) (T, error) {
 	var zero T
 	if err := ctx.Err(); err != nil {

@@ -195,6 +195,54 @@ user, err := registry.Ask[User](ctx, actorID, GetUser{ID: 123})
 
 Send exactly one response, including lookup errors. Returning an error from `HandleMessage` does not reply to the caller. Use a deadline: if no reply arrives, `Ask` waits until the caller's context or the registry is canceled. Cancellation does not retract a queued request. A single late reply will not block the actor.
 
+### 4. Scheduling a Request
+
+A simple actor can hand a request to Hive instead of maintaining its own timer, pending request, cancellation function and completion channel. Call `Schedule` once from `HandleMessage`, then return. Hive sends the result or cancellation; do not also send on `Response()`. The caller still uses `Registry.Ask`. If constructing a request manually, provide an empty buffered response channel with room for one reply.
+
+Use a zero-value `hive.Slot` field per independent group of requests. A slot belongs to one actor instance; do not copy it or share it between actors.
+
+| Option | Execution |
+| --- | --- |
+| `After(d)` | Wait at least `d` from acceptance, without blocking the mailbox. Without a slot, each request is independent. |
+| `ReplacePending(&a.refresh)` | Replace only the pending request. Execute in the actor loop, serialized with other handlers. |
+| `Latest(&a.paths)` | Replace the pending request and cancel any running operation in this slot. Execute asynchronously, with at most one running and one pending per slot. |
+
+Use at most one slot option. Without `After`, work is eligible immediately after the handler returns. Without `Latest`, the function runs on the actor goroutine and blocks the mailbox **during execution**, not during the delay.
+
+For example, refresh the same watch after two seconds, but switch targets immediately. Branch queries can run while waiting, never during the read:
+
+```go
+var delay time.Duration
+if a.active == req.Payload {
+    delay = 2 * time.Second
+}
+if req.Context().Err() == nil {
+    a.active = req.Payload
+}
+root := req.Payload.root
+req.Schedule(ctx, func(ctx context.Context) (string, error) {
+    return a.changes(ctx, root)
+}, hive.After(delay), hive.ReplacePending(&a.refresh))
+```
+
+For path completion, capture immutable inputs and a concurrency-safe lookup function. A `Latest` worker can overlap other handlers and other slots; it must not access mutable actor state.
+
+```go
+lookup, prefix := a.lookup, req.Payload.prefix
+req.Schedule(ctx, func(ctx context.Context) ([]string, error) {
+    return lookup(ctx, prefix)
+}, hive.After(120*time.Millisecond), hive.Latest(&a.paths))
+```
+
+See [the runnable example](examples/scheduled/main.go). The application decides when to ask again and whether results still apply. Hive does not poll or retry.
+
+**Ordering and cancellation**
+
+- Acceptance order is the order in which the actor schedules valid requests, not the order concurrent callers started. An already canceled request cannot supersede another. Check the request context before changing your own actor state.
+- A superseded request receives `context.Canceled`. Canceling the context passed to `Ask` also drops pending work or cancels active work without a replacement. Pass the function's context to blocking operations.
+- Cancellation is not completion. If a replacement is accepted at 20 ms with a 120 ms delay and the old function returns at 180 ms, the replacement is eligible at 180 ms, not 300 ms. A late result cannot produce a second reply.
+- Actor shutdown and restart discard pending work, cancel running work and wait for it to return. A function that ignores cancellation can delay shutdown or restart. A panic in an inline scheduled function returns an error and restarts the actor; a panic in a `Latest` worker returns an error without restarting it. Panics are logged.
+
 ## Production-Ready Features
 
 Hive is designed with production requirements in mind.

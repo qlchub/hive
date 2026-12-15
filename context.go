@@ -9,6 +9,7 @@ import (
 // logger, the registry's context, and a dispatcher for sending messages.
 // It is passed to actor methods like HandleMessage or NewActorLoop.
 type Context struct {
+	scheduler     *scheduler
 	logger        *slog.Logger       // Logger specific to this actor instance.
 	actorID       ID                 // The unique identifier of this hive.
 	registryCtx   context.Context    // The context of the actor registry, used for cancellation signals.
