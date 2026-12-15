@@ -14,6 +14,8 @@ linters:
   enable:
     - bodyclose
     - gocritic
+    - gocyclo
+    - gocognit
     - gosec
     - nolintlint
     - prealloc
@@ -31,6 +33,10 @@ linters:
       locale: US
     revive:
       severity: warning
+    gocyclo:
+      min-complexity: 20
+    gocognit:
+      min-complexity: 20
   exclusions:
     generated: lax
     presets:
@@ -42,6 +48,11 @@ linters:
       - third_party$
       - builtin$
       - examples$
+    rules:
+      - path: '_test\.go$'
+        linters:
+          - gocyclo
+          - gocognit
 formatters:
   enable:
     - gofmt
@@ -52,3 +63,8 @@ formatters:
       - builtin$
       - examples$
       - vendor$
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

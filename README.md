@@ -259,7 +259,9 @@ This project uses Go modules and includes a `Makefile` for common development ta
 ### Prerequisites
 
 -   Go (version 1.27 or later)
--   `mockery` for generating mocks: `go install github.com/vektra/mockery/v3@latest`
+-   Make
+
+Each development tool has its own pair of files under `tools/`, for example `mockery.mod` and `mockery.sum`. The Makefile runs the pinned versions without a global installation.
 
 ### Running Tests
 
@@ -269,7 +271,7 @@ To run all tests and generate mocks:
 make test
 ```
 
-This command will first run `go tool mockery` to generate mocks based on `.mockery.yaml` and then execute `go test`.
+This command will first run `make generate` to generate mocks based on `.mockery.yaml` and then execute `go test`.
 
 ## License
 

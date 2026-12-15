@@ -23,9 +23,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/mockery.sum
 
       - name: Generate mocks
-        run: go tool mockery --config .mockery.yaml
+        run: make generate
 
       - name: Run tests
         run: go test -v ./...

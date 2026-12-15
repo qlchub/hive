@@ -1,17 +1,17 @@
 .DEFAULT: build
 
-build: lint generate
+build: lint
 	@go build ./...
 
 test: generate
 	@go test -short -cover -coverprofile=coverage.txt ./...
 
-lint:
-	@go tool staticcheck ./...
-	@go tool golangci-lint run ./...
+lint: generate
+	@go tool -modfile=tools/staticcheck.mod staticcheck ./...
+	@go tool -modfile=tools/golangci-lint.mod golangci-lint run ./...
 
 generate:
-	@go tool mockery --config .mockery.yaml
+	@go tool -modfile=tools/mockery.mod mockery --config .mockery.yaml
 
 benchmark:
 	@go test -bench=. -benchmem
