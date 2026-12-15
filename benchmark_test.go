@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 )
 
 // BenchmarkActor is a minimal actor for performance testing.

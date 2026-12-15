@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 )
 
 // TickerMessage is a sample message for our looping actor.

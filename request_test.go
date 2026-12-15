@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

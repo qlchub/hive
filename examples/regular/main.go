@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 )
 
 // GreeterMessage represents a message sent to the GreeterActor.

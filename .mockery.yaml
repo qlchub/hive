@@ -8,7 +8,7 @@ filename: "{{.InterfaceName | snakecase}}.go"
 structname: "{{.Mock}}{{.InterfaceName}}"
 
 packages:
-  github.com/qlchub/hive:
+  github.com/qlchub/hive/v2:
     interfaces:
       Actor: {}
       ActorLooper: {}

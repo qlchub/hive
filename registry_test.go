@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlchub/hive"
-	"github.com/qlchub/hive/mocks"
+	"github.com/qlchub/hive/v2"
+	"github.com/qlchub/hive/v2/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"

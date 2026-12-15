@@ -1,6 +1,6 @@
 # Hive
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/qlchub/hive.svg)](https://pkg.go.dev/github.com/qlchub/hive)
+[![Go Reference](https://pkg.go.dev/badge/github.com/qlchub/hive/v2.svg)](https://pkg.go.dev/github.com/qlchub/hive/v2)
 [![CI/CD](https://github.com/qlchub/hive/actions/workflows/ci.yaml/badge.svg)](https://github.com/qlchub/hive/actions/workflows/ci.yaml)
 
 Hive is a lightweight, production-ready actor model implementation for Go. It provides a robust framework for building concurrent, stateful, and resilient systems by encapsulating state and behavior within independent actors. The name "Hive" conveys the concept of a collection of busy, autonomous workers collaborating to achieve a common goal.
@@ -18,7 +18,7 @@ Hive is a lightweight, production-ready actor model implementation for Go. It pr
 ## Installation
 
 ```sh
-go get github.com/qlchub/hive
+go get github.com/qlchub/hive/v2
 ```
 
 ## Core Concepts
@@ -45,7 +45,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 )
 
 // GreeterMessage is the message our actor will handle.
@@ -108,7 +108,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 )
 
 // TickerActor is the factory for our looper.

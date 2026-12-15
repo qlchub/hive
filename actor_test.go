@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/qlchub/hive"
+	"github.com/qlchub/hive/v2"
 	"github.com/stretchr/testify/assert"
 )
 
