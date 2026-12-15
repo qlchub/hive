@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -10,6 +11,8 @@ import (
 	"github.com/qlchub/hive/v2/internal/features/messaging"
 	"github.com/qlchub/hive/v2/internal/features/registration"
 )
+
+var ErrActorNotFound = errors.New("actor not found")
 
 type Manager[M domain.Message] struct {
 	logger       *slog.Logger
@@ -52,6 +55,14 @@ func (m *Manager[M]) Register(typ string, mode domain.ProcessMode, producer Prod
 }
 
 func (m *Manager[M]) Dispatch(id domain.Address, msg M) error {
+	return m.dispatch(id, msg, true)
+}
+
+func (m *Manager[M]) DispatchExisting(id domain.Address, msg M) error {
+	return m.dispatch(id, msg, false)
+}
+
+func (m *Manager[M]) dispatch(id domain.Address, msg M, createIfMissing bool) error {
 	if err := messaging.Validate(id); err != nil {
 		return err
 	}
@@ -63,6 +74,9 @@ func (m *Manager[M]) Dispatch(id domain.Address, msg M) error {
 		return err
 	}
 	m.mu.RUnlock()
+	if !createIfMissing {
+		return fmt.Errorf("hive.Registry.DispatchExisting: %w [actor_id=%s]", ErrActorNotFound, id)
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

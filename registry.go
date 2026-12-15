@@ -9,6 +9,8 @@ import (
 	"github.com/qlchub/hive/v2/internal/features/lifecycle"
 )
 
+var ErrActorNotFound = lifecycle.ErrActorNotFound
+
 // Registry manages the lifecycle of actors. It allows registering actor types,
 // dispatching messages to actors, and gracefully shutting down all active actors.
 // Each actor instance is run in its own goroutine (process).
@@ -89,6 +91,10 @@ func (r *Registry) register(actorType Type, mode domain.ProcessMode, producer li
 // mailbox full, registry shutting down, invalid actor ID).
 func (r *Registry) DispatchMessage(id ID, msg Message) error {
 	return r.actors.Dispatch(id.address(), msg)
+}
+
+func (r *Registry) DispatchExisting(id ID, msg Message) error {
+	return r.actors.DispatchExisting(id.address(), msg)
 }
 
 func (r *Registry) DispatchTypeMessage(typ Type, msg Message) error {

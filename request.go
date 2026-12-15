@@ -21,8 +21,16 @@ func (r *Request[Q, T]) rejectQueued() bool {
 }
 
 func (r *Registry) Ask[T, Q any](ctx context.Context, id ID, payload Q) (T, error) {
+	return r.ask[T](ctx, id, payload, r.DispatchMessage)
+}
+
+func (r *Registry) AskExisting[T, Q any](ctx context.Context, id ID, payload Q) (T, error) {
+	return r.ask[T](ctx, id, payload, r.DispatchExisting)
+}
+
+func (r *Registry) ask[T, Q any](ctx context.Context, id ID, payload Q, dispatch func(ID, Message) error) (T, error) {
 	response, err := request.Ask(ctx, r.actors.Context(), func(out chan<- DataResponse[T]) error {
-		return r.DispatchMessage(id, &Request[Q, T]{
+		return dispatch(id, &Request[Q, T]{
 			ActorDataRequest: NewDataRequest(ctx, out),
 			Payload:          payload,
 		})

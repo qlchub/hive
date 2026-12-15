@@ -193,7 +193,29 @@ defer cancel()
 user, err := registry.Ask[User](ctx, actorID, GetUser{ID: 123})
 ```
 
-Send exactly one response, including lookup errors. Returning an error from `HandleMessage` does not reply to the caller. Use a deadline: if no reply arrives, `Ask` waits until the caller's context or the registry is canceled. Cancellation does not retract a queued request. A single late reply will not block the actor.
+Send exactly one response, including lookup errors. Returning an error from `HandleMessage` does not reply to the caller. Use a deadline: once the actor receives the request, `Ask` waits for a reply or cancellation of the caller's context or the registry. Cancellation does not retract a queued request. A single late reply will not block the actor.
+
+#### Contacting an existing actor
+
+`DispatchMessage` and `Ask` start a missing actor of a registered type. Use `DispatchExisting` and `AskExisting` when a message must not start or recreate an actor:
+
+```go
+if err := registry.DispatchExisting(actorID, msg); errors.Is(err, hive.ErrActorNotFound) {
+    log.Printf("actor %s is no longer running", actorID)
+} else if err != nil {
+    log.Printf("dispatch failed: %v", err)
+}
+
+user, err := registry.AskExisting[User](ctx, actorID, GetUser{ID: 123})
+```
+
+Both methods check the ID and enqueue the message atomically with respect to removal from the registry. If no process exists for a valid ID, both return an error matching `hive.ErrActorNotFound` without calling the producer. A process that is shutting down rejects new messages. A full mailbox still returns an immediate error, and `AskExisting` follows the same context cancellation rules as `Ask`.
+
+#### Requests during shutdown
+
+When a simple actor stops or `ActorLoop` returns (normally or with an error), Hive replies with `context.Canceled` to every `Ask` or `AskExisting` still in the mailbox. Hive does not wait for callers to read those replies. Requests the actor has already received remain its responsibility.
+
+`Context.Shutdown()` signals the process to stop. A looping actor must return from `ActorLoop` for Hive to drain the mailbox. Listen to `ctx.ProcessCtx().Done()` as in the ticker example above.
 
 ### 4. Scheduling a Request
 
@@ -253,7 +275,7 @@ If a simple `Actor` panics while handling a message, its process will automatica
 
 ### Backpressure and Non-Blocking Dispatch
 
-`DispatchMessage` is non-blocking. If an actor's mailbox is full, the call returns an error immediately: `hive.process.sendMessage: actor mailbox is full`.
+`DispatchMessage` and `DispatchExisting` do not wait for mailbox space. If an actor's mailbox is full, the call returns an error immediately: `hive.process.sendMessage: actor mailbox is full`.
 
 This design prevents a slow actor from blocking the caller and causing cascading failures. The caller can then decide how to handle the backpressure, for example, by implementing a retry strategy with backoff:
 

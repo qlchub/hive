@@ -100,12 +100,12 @@ func (p *process[M]) shutdown() {
 	p.mailbox.Close()
 	p.manager.mu.Unlock()
 
-	if p.env.Scheduler != nil {
-		for msg := range p.mailbox.Messages() {
-			if !p.manager.rejectQueued(msg) {
-				p.env.Logger.Error("hive.process.shutdown: cannot deliver queued request cancellation")
-			}
+	for msg := range p.mailbox.Messages() {
+		if !p.manager.rejectQueued(msg) {
+			p.env.Logger.Error("hive.process.shutdown: cannot deliver queued request cancellation")
 		}
+	}
+	if p.env.Scheduler != nil {
 		p.env.Scheduler.Stop()
 	}
 	p.env.Logger.Debug("hive.process.run: process loop finished")
