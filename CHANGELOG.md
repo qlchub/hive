@@ -1,3 +1,10 @@
+## [2.0.1](https://github.com/qlchub/hive/compare/v2.0.0...v2.0.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* generate mocks in test package to prevent consumer go mod tidy failures ([a28a220](https://github.com/qlchub/hive/commit/a28a2205ad895deb5d894cfc065377ab7dac1bd3))
+
 ## [2.0.0](https://github.com/qlchub/hive/compare/v1.2.1...v2.0.0) (2026-12-15)
 
 
