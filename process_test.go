@@ -217,12 +217,12 @@ func TestProcess_ActorRestartability(t *testing.T) {
 	actorIDLoop := hive.NewID(actorTypeLoop, entityID)
 
 	loopStopError := errors.New("stopping loop")
-	var producerCallCount int32
+	var producerCallCount atomic.Int32
 	secondActorProcessed := make(chan struct{}) // New channel for synchronization
 
 	loopingActorProducer := func() hive.LoopingActor {
-		atomic.AddInt32(&producerCallCount, 1)
-		currentCallCount := atomic.LoadInt32(&producerCallCount)
+		producerCallCount.Add(1)
+		currentCallCount := producerCallCount.Load()
 
 		mla := mocks.NewMockLoopingActor(t)
 		looper := mocks.NewMockActorLooper(t)
@@ -267,7 +267,7 @@ func TestProcess_ActorRestartability(t *testing.T) {
 
 	// Retry dispatching to trigger the restart.
 	var secondDispatchErr error
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		secondDispatchErr = reg.DispatchMessage(actorIDLoop, newMockMessage(ctx, 2, "to second looper"))
 		if secondDispatchErr == nil {
 			break
@@ -285,7 +285,7 @@ func TestProcess_ActorRestartability(t *testing.T) {
 	}
 
 	// Final assertion to confirm the producer was called twice.
-	assert.Equal(t, int32(2), atomic.LoadInt32(&producerCallCount), "Producer should be called twice for restart")
+	assert.Equal(t, int32(2), producerCallCount.Load(), "Producer should be called twice for restart")
 }
 
 type mockMessage struct {

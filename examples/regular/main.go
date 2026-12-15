@@ -93,7 +93,7 @@ func (a *GreeterActor) HandleMessage(ctx *hive.Context, msg hive.Message) error 
 // for dispatching messages, particularly when an actor's mailbox might be full.
 func dispatchWithRetry(dispatcher hive.Dispatcher, actorID hive.ID, msg hive.Message, retries int, backoff time.Duration) error {
 	var err error
-	for i := 0; i < retries; i++ {
+	for range retries {
 		err = dispatcher.DispatchMessage(actorID, msg)
 		if err == nil {
 			// Message sent successfully.

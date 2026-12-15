@@ -101,9 +101,9 @@ func TestRegistry_DispatchMessage_ConcurrentCreation(t *testing.T) {
 	actorID := hive.NewID(actorType, "entity1")
 	msg := hive.NewBaseMessage()
 
-	var producerCallCount int32
+	var producerCallCount atomic.Int32
 	producer := func() hive.Actor {
-		atomic.AddInt32(&producerCallCount, 1)
+		producerCallCount.Add(1)
 		mockActor := mocks.NewMockActor(t)
 		mockActor.On("HandleMessage", mock.Anything, msg).Return(nil)
 		return mockActor
@@ -126,7 +126,7 @@ func TestRegistry_DispatchMessage_ConcurrentCreation(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 
-	assert.Equal(t, int32(1), atomic.LoadInt32(&producerCallCount), "Producer should be called only once")
+	assert.Equal(t, int32(1), producerCallCount.Load(), "Producer should be called only once")
 	reg.GracefulStop()
 }
 
