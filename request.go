@@ -2,7 +2,8 @@ package hive
 
 import (
 	"context"
-	"errors"
+
+	"github.com/qlchub/hive/v2/internal/features/request"
 )
 
 type Request[Q, T any] struct {
@@ -10,44 +11,26 @@ type Request[Q, T any] struct {
 	Payload Q
 }
 
+func rejectQueued(msg Message) bool {
+	req, ok := msg.(interface{ rejectQueued() bool })
+	return !ok || req.rejectQueued()
+}
+
 func (r *Request[Q, T]) rejectQueued() bool {
-	select {
-	case r.Response() <- DataResponse[T]{Error: context.Canceled}:
-		return true
-	default:
-		return false
-	}
+	return request.RejectQueued(r.Response(), DataResponse[T]{Error: context.Canceled})
 }
 
 func (r *Registry) Ask[T, Q any](ctx context.Context, id ID, payload Q) (T, error) {
-	var zero T
-	if err := ctx.Err(); err != nil {
-		return zero, err
+	response, err := request.Ask(ctx, r.actors.Context(), func(out chan<- DataResponse[T]) error {
+		return r.DispatchMessage(id, &Request[Q, T]{
+			ActorDataRequest: NewDataRequest(ctx, out),
+			Payload:          payload,
+		})
+	})
+	if err != nil {
+		return response.Data, err
 	}
-	if err := r.registryCtx.Err(); err != nil {
-		return zero, err
-	}
-
-	responses := make(chan DataResponse[T], 1)
-	req := &Request[Q, T]{
-		ActorDataRequest: NewDataRequest(ctx, responses),
-		Payload:          payload,
-	}
-	if err := r.DispatchMessage(id, req); err != nil {
-		return zero, err
-	}
-
-	select {
-	case response, ok := <-responses:
-		if !ok {
-			return zero, errors.New("hive.Registry.Ask: response channel closed without a response")
-		}
-		return response.Data, response.Error
-	case <-ctx.Done():
-		return zero, ctx.Err()
-	case <-r.registryCtx.Done():
-		return zero, r.registryCtx.Err()
-	}
+	return response.Data, response.Error
 }
 
 // ActorRequest is a generic request message that embeds BaseMessage.

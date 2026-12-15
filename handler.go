@@ -2,9 +2,10 @@ package hive
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"time"
+
+	"github.com/qlchub/hive/v2/internal/domain"
+	"github.com/qlchub/hive/v2/internal/features/execution"
 )
 
 // CreateMessageHandlerWithFilter wraps an actual message handler function with logging,
@@ -29,57 +30,12 @@ func CreateMessageHandlerWithFilter(
 	logger *slog.Logger,
 	filter func(msg Message) bool,
 ) func(msg Message) error {
-	return func(msg Message) error {
-		if logger == nil {
-			logger = slog.Default()
-		}
-
-		var msgStr string
-		if s, ok := msg.(interface{ String() string }); ok {
-			msgStr = s.String()
-		} else {
-			msgStr = fmt.Sprintf("%T", msg)
-		}
-
-		logger.Debug("hive.CreateMessageHandlerWithFilter: message handling started", slog.String("message_type", msgStr))
-
-		if filter != nil {
-			if !filter(msg) {
-				logger.Debug("hive.CreateMessageHandlerWithFilter: message filtered out", slog.String("message_type", msgStr))
-				return nil
-			}
-		}
-
-		startTime := time.Now()
-		err := actualHandler(msg)
-		duration := time.Since(startTime)
-
-		logArgs := []any{
-			slog.Duration("duration", duration),
-			slog.String("message_type", msgStr),
-		}
-
-		if err != nil {
-			logArgs = append(logArgs, slog.String("error", err.Error()))
-			logger.Error("hive.CreateMessageHandlerWithFilter: message handling failed", logArgs...)
-		} else {
-			logger.Debug("hive.CreateMessageHandlerWithFilter: message handling completed", logArgs...)
-		}
-
-		return err
-	}
+	return execution.WithFilter(actualHandler, logger, filter)
 }
 
 // ExtractContext safely extracts the context.Context from a Message.
 // If the message is nil or its Context() method returns nil,
 // context.Background() is returned as a fallback.
 func ExtractContext(msg Message) context.Context {
-	if msg == nil {
-		return context.Background()
-	}
-	ctx := msg.Context()
-	if ctx == nil {
-		return context.Background()
-	}
-	return ctx
+	return domain.ExtractContext(msg)
 }

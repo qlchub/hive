@@ -330,6 +330,24 @@ growing loads without a significant increase in per-message overhead.
 
 This project uses Go modules and includes a `Makefile` for common development tasks.
 
+### Where to start reading
+
+The root package is the public API and wires the runtime together. Start with `Registry.DispatchMessage` in [registry.go](registry.go). It finds or starts a process, delivers the message to its mailbox, and returns without waiting for the actor to handle it.
+
+| Question | Start here |
+| --- | --- |
+| What identifies an actor and which execution modes exist? | [domain](internal/domain/) |
+| Where are actor types and their factories registered? | [registration](internal/features/registration/catalog.go) |
+| What creates a process, restarts an actor or stops the registry? | [lifecycle manager](internal/features/lifecycle/manager.go) and [process](internal/features/lifecycle/process.go) |
+| How does a message reach the mailbox? | [messaging](internal/features/messaging/mailbox.go) and the [in-memory adapter](internal/adapters/mailbox/memory.go) |
+| Who reads the mailbox and invokes the handler? | [execution](internal/features/execution/run.go) |
+| How does `Ask` wait for a typed reply or cancellation? | [request](internal/features/request/ask.go) |
+| How do `After`, `ReplacePending` and `Latest` interact? | [scheduling](internal/features/scheduling/) |
+
+For example, on a handler panic, execution reports the failure to lifecycle. Lifecycle stops the old scheduler, waits for its work, and uses the registered factory to restart the actor with the same mailbox.
+
+Features own the interfaces they need. The root package chooses an adapter in `NewRegistry`. Features do not import adapters, the domain does not import features, and internal packages do not import the public package. Tests beside each package cover its own behavior; the root tests exercise the public API across those boundaries.
+
 ### Prerequisites
 
 -   Go (version 1.27 or later)

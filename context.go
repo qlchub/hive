@@ -3,13 +3,15 @@ package hive
 import (
 	"context"
 	"log/slog"
+
+	"github.com/qlchub/hive/v2/internal/features/scheduling"
 )
 
 // Context provides an actor with access to its environment, including its ID,
 // logger, the registry's context, and a dispatcher for sending messages.
 // It is passed to actor methods like HandleMessage or NewActorLoop.
 type Context struct {
-	scheduler     *scheduler
+	scheduler     *scheduling.Scheduler
 	logger        *slog.Logger       // Logger specific to this actor instance.
 	actorID       ID                 // The unique identifier of this hive.
 	registryCtx   context.Context    // The context of the actor registry, used for cancellation signals.

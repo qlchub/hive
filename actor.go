@@ -2,10 +2,11 @@ package hive
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jxskiss/base62"
+
+	"github.com/qlchub/hive/v2/internal/domain"
 )
 
 // Message is the fundamental unit of communication between actors.
@@ -69,7 +70,7 @@ type ID struct {
 // NewID creates a new actor ID from a Type and an EntityID.
 // It precomputes the unique string representation used for internal operations.
 func NewID(typ Type, id EntityID) ID {
-	uniqueStr := fmt.Sprintf("%s:%s", typ, id)
+	uniqueStr := domain.Address{Type: string(typ), Entity: string(id)}.String()
 	return ID{
 		Type:     typ,
 		ID:       id,
@@ -80,11 +81,11 @@ func NewID(typ Type, id EntityID) ID {
 // String returns the precomputed unique string representation of the actor ID (e.g., "Type:EntityID").
 // This is primarily used for logging and as a key in maps.
 func (a ID) String() string {
-	if a.uniqueID == "" {
-		return fmt.Sprintf("%s:%s", a.Type, a.ID)
-	}
+	return a.address().String()
+}
 
-	return a.uniqueID
+func (a ID) address() domain.Address {
+	return domain.Address{Type: string(a.Type), Entity: string(a.ID), CachedKey: a.uniqueID}
 }
 
 func GenerateUID() string {

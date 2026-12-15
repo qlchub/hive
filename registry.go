@@ -2,38 +2,18 @@ package hive
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"sync"
 
-	"github.com/google/uuid"
-	"github.com/jxskiss/base62"
+	"github.com/qlchub/hive/v2/internal/adapters/mailbox"
+	"github.com/qlchub/hive/v2/internal/domain"
+	"github.com/qlchub/hive/v2/internal/features/lifecycle"
 )
-
-// actorProducerFunc is a function type that produces an actor instance.
-// It's used internally by the Registry to create new actors.
-// The returned `any` type is expected to be either an `Actor` or a `LoopingActor`.
-type actorProducerFunc func() any
-
-// actorUnit holds the producer function and type information for a registered actor type.
-// It's used internally by the Registry.
-type actorUnit struct {
-	producer  actorProducerFunc // Function to create a new instance of the actor.
-	isLooping bool              // True if the actor is a LoopingActor, false for a simple Actor.
-	opts      Options
-}
 
 // Registry manages the lifecycle of actors. It allows registering actor types,
 // dispatching messages to actors, and gracefully shutting down all active actors.
 // Each actor instance is run in its own goroutine (process).
 type Registry struct {
-	logger         *slog.Logger
-	actorTypes     map[Type]actorUnit
-	processes      map[string]*process
-	mu             sync.RWMutex
-	registryCtx    context.Context
-	registryCancel context.CancelFunc
-	processWg      sync.WaitGroup
+	actors *lifecycle.Manager[Message]
 }
 
 // NewRegistry creates and initializes a new actor Registry.
@@ -41,15 +21,7 @@ type Registry struct {
 // managed by this registry.
 func NewRegistry(ctx context.Context) *Registry {
 	ctx, cancel := context.WithCancel(ctx)
-
-	return &Registry{
-		logger:         slog.Default(),
-		actorTypes:     make(map[Type]actorUnit),
-		registryCtx:    ctx,
-		registryCancel: cancel,
-		processes:      make(map[string]*process),
-		processWg:      sync.WaitGroup{},
-	}
+	return &Registry{actors: lifecycle.New(ctx, cancel, mailbox.NewMemory[Message], rejectQueued)}
 }
 
 // MustRegisterActor registers a new actor type with the registry.
@@ -61,7 +33,7 @@ func NewRegistry(ctx context.Context) *Registry {
 //   - actorType: The Type identifier for this kind of actor.
 //   - producer: A function that returns a new instance of an object implementing the Actor interface.
 func (r *Registry) MustRegisterActor[T Actor](actorType Type, producer func() T, opts ...Option) {
-	r.mustRegister(actorType, producer, false, opts...)
+	r.register(actorType, domain.Simple, r.simpleActor(producer), opts)
 }
 
 func (r *Registry) MustRegisterActorAndRun[T Actor](actorType Type, producer func() T, opts ...Option) (ID, error) {
@@ -84,7 +56,7 @@ func (r *Registry) MustRegisterActorAndRun[T Actor](actorType Type, producer fun
 //   - actorType: The Type identifier for this kind of actor.
 //   - producer: A function that returns a new instance of an object implementing the LoopingActor interface.
 func (r *Registry) MustRegisterLoopingActor[T LoopingActor](actorType Type, producer func() T, opts ...Option) {
-	r.mustRegister(actorType, producer, true, opts...)
+	r.register(actorType, domain.Looping, r.loopingActor(producer), opts)
 }
 
 func (r *Registry) MustRegisterLoopingActorAndRun[T LoopingActor](actorType Type, producer func() T, opts ...Option) (ID, error) {
@@ -93,30 +65,14 @@ func (r *Registry) MustRegisterLoopingActorAndRun[T LoopingActor](actorType Type
 	return r.RunActor(actorType)
 }
 
-func (r *Registry) mustRegister[T any](actorType Type, producer func() T, isLooping bool, opts ...Option) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	method, kind := "hive.Registry.MustRegisterActor", "actor"
-	if isLooping {
-		method, kind = "hive.Registry.MustRegisterLoopingActor", "looping actor"
-	}
-
-	if _, exists := r.actorTypes[actorType]; exists {
-		panic(fmt.Sprintf("%s: %s type already registered [type=%s]", method, kind, actorType))
-	}
-
-	options := defaultOptions()
-	for _, opt := range opts {
-		opt(&options)
-	}
-
-	r.actorTypes[actorType] = actorUnit{
-		producer:  func() any { return producer() },
-		isLooping: isLooping,
-		opts:      options,
-	}
-	r.logger.Debug(method+": "+kind+" type registered", "type", actorType, "is_looping", isLooping)
+func (r *Registry) register(actorType Type, mode domain.ProcessMode, producer lifecycle.Producer[Message], opts []Option) {
+	r.actors.Register(string(actorType), mode, producer, func() int {
+		options := defaultOptions()
+		for _, opt := range opts {
+			opt(&options)
+		}
+		return options.MailboxSize
+	})
 }
 
 // DispatchMessage sends a message to the actor identified by the given ID.
@@ -132,87 +88,24 @@ func (r *Registry) mustRegister[T any](actorType Type, producer func() T, isLoop
 // Returns an error if the message could not be dispatched (e.g., actor type not registered,
 // mailbox full, registry shutting down, invalid actor ID).
 func (r *Registry) DispatchMessage(id ID, msg Message) error {
-	if id.Type == "" || id.ID == "" {
-		return fmt.Errorf("hive.Registry.DispatchMessage: actor id is invalid [actor_id=%s;actor_type=%s]", id.ID, id.Type)
-	}
-
-	idStr := id.String()
-
-	r.mu.RLock()
-	proc, found := r.processes[idStr]
-	if found {
-		err := proc.sendMessage(msg)
-		r.mu.RUnlock()
-		return err
-	}
-	r.mu.RUnlock()
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if proc, found = r.processes[idStr]; found {
-		return proc.sendMessage(msg)
-	}
-
-	if r.registryCtx.Err() != nil {
-		return fmt.Errorf("hive.Registry.DispatchMessage: registry is shutting down, cannot create new actor [actor_id=%s]", id.String())
-	}
-
-	au, typeFound := r.actorTypes[id.Type]
-	if !typeFound {
-		return fmt.Errorf("hive.Registry.DispatchMessage: actor type not registered [actor_type=%s]", id.Type)
-	}
-
-	proc = newProcess(r, id, au, r.registryCtx, r)
-	if msg != nil {
-		if err := proc.sendMessage(msg); err != nil {
-			proc.processCancel()
-			return err
-		}
-	}
-	r.processes[idStr] = proc
-	r.processWg.Go(proc.run)
-	return nil
+	return r.actors.Dispatch(id.address(), msg)
 }
 
 func (r *Registry) DispatchTypeMessage(typ Type, msg Message) error {
 	return r.DispatchMessage(NewID(typ, EntityID(GenerateUID())), msg)
 }
 
-// removeProcess is an internal method called by an actor's process (goroutine) when it exits.
-// It removes the actor process from the registry's active processes map.
-// This method requires the actorID to have a valid uniqueID.
-func (r *Registry) removeProcess(actorID ID) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if actorID.Type == "" || actorID.ID == "" {
-		r.logger.Error("hive.Registry.removeProcess: called with invalid actorID", slog.Any("type", actorID.Type), slog.Any("id", actorID.ID))
-		return
-	}
-
-	delete(r.processes, actorID.String())
-	r.logger.Debug("hive.Registry.removeProcess: process removed from registry", slog.String("actor_id", actorID.String()))
-}
-
 // GracefulStop signals all active actor processes to shut down and waits for them to complete.
 // It cancels the registry's context, which actors should listen to, and then waits on
 // a sync.WaitGroup for all actor goroutines to finish.
 func (r *Registry) GracefulStop() {
-	r.logger.Debug("hive.Registry.GracefulStop: registry stopping")
-	r.mu.Lock()
-	r.registryCancel()
-	r.mu.Unlock()
-	r.processWg.Wait()
-	r.logger.Debug("hive.Registry.GracefulStop: registry stopped")
+	r.actors.Stop()
 }
 
 // SetLogger sets the logger for the Registry.
 // This allows users to provide a custom slog.Logger instance for all registry-related logging.
 func (r *Registry) SetLogger(logger *slog.Logger) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.logger = logger
+	r.actors.SetLogger(logger)
 }
 
 // RunActor creates and starts a new actor instance of the specified type.
@@ -226,30 +119,9 @@ func (r *Registry) SetLogger(logger *slog.Logger) {
 //   - The ID of the newly created and started actor.
 //   - An error if the actor type is not registered or if the registry is shutting down.
 func (r *Registry) RunActor(actorType Type) (ID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.registryCtx.Err() != nil {
-		return ID{}, fmt.Errorf("hive.Registry.RunActor: registry is shutting down, cannot create new actor [actor_type=%s]", actorType)
+	id := NewID(actorType, EntityID(GenerateUID()))
+	if err := r.actors.Run(id.address()); err != nil {
+		return ID{}, err
 	}
-
-	actorUnit, typeFound := r.actorTypes[actorType]
-	if !typeFound {
-		return ID{}, fmt.Errorf("hive.Registry.RunActor: actor type not registered [actor_type=%s]", actorType)
-	}
-
-	newActorID := NewID(actorType, EntityID(r.generateUniqueUID()))
-	proc := newProcess(r, newActorID, actorUnit, r.registryCtx, r)
-	r.processes[newActorID.String()] = proc
-	r.processWg.Go(proc.run)
-
-	return newActorID, nil
-}
-
-// generateUniqueUID generates a unique uuid string
-func (r *Registry) generateUniqueUID() string {
-	uid := uuid.New()
-	encodedUID := base62.Encode(uid[:])
-
-	return string(encodedUID)
+	return id, nil
 }
