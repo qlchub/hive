@@ -13,5 +13,5 @@ lint: generate
 generate:
 	@go tool -modfile=tools/mockery.mod mockery --config .mockery.yaml
 
-benchmark:
+benchmark: generate
 	@go test -bench=. -benchmem

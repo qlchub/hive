@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/qlchub/hive/v2"
-	"github.com/qlchub/hive/v2/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -30,9 +29,9 @@ func (a *testSimpleActor) HandleMessage(ctx *hive.Context, msg hive.Message) err
 
 func TestRegistry_RegisterAndRunConcreteActors(t *testing.T) {
 	reg := hive.NewRegistry(t.Context())
-	actor := mocks.NewMockActor(t)
-	loopingActor := mocks.NewMockLoopingActor(t)
-	looper := mocks.NewMockActorLooper(t)
+	actor := NewMockActor(t)
+	loopingActor := NewMockLoopingActor(t)
+	looper := NewMockActorLooper(t)
 	defer reg.GracefulStop()
 
 	handled := make(chan struct{})
@@ -41,7 +40,7 @@ func TestRegistry_RegisterAndRunConcreteActors(t *testing.T) {
 		close(handled)
 	}).Return(nil).Once()
 
-	id, err := reg.MustRegisterActorAndRun("simple", func() *mocks.MockActor { return actor })
+	id, err := reg.MustRegisterActorAndRun("simple", func() *MockActor { return actor })
 	require.NoError(t, err)
 	require.NoError(t, reg.DispatchMessage(id, msg))
 	select {
@@ -52,7 +51,7 @@ func TestRegistry_RegisterAndRunConcreteActors(t *testing.T) {
 
 	loopingActor.On("NewActorLoop", mock.Anything).Return(looper).Once()
 	looper.On("ActorLoop", mock.Anything).Return(nil).Once()
-	loopID, err := reg.MustRegisterLoopingActorAndRun("looping", func() *mocks.MockLoopingActor { return loopingActor })
+	loopID, err := reg.MustRegisterLoopingActorAndRun("looping", func() *MockLoopingActor { return loopingActor })
 	require.NoError(t, err)
 	assert.Equal(t, hive.Type("looping"), loopID.Type)
 }
@@ -61,7 +60,7 @@ func TestRegistry_MustRegisterActor_DuplicateRegistration(t *testing.T) {
 	reg := hive.NewRegistry(t.Context())
 	reg.SetLogger(slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	actorType := hive.Type("duplicateTestActor")
-	producer := func() hive.Actor { return mocks.NewMockActor(t) }
+	producer := func() hive.Actor { return NewMockActor(t) }
 
 	reg.MustRegisterActor(actorType, producer)
 
@@ -79,7 +78,7 @@ func TestRegistry_MustRegisterLoopingActor_DuplicateRegistration(t *testing.T) {
 	reg := hive.NewRegistry(t.Context())
 	reg.SetLogger(slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	actorType := hive.Type("duplicateTestLoopingActor")
-	producer := func() hive.LoopingActor { return mocks.NewMockLoopingActor(t) }
+	producer := func() hive.LoopingActor { return NewMockLoopingActor(t) }
 
 	reg.MustRegisterLoopingActor(actorType, producer)
 
@@ -133,7 +132,7 @@ func TestRegistry_DispatchMessage_ConcurrentCreation(t *testing.T) {
 	var producerCallCount atomic.Int32
 	producer := func() hive.Actor {
 		producerCallCount.Add(1)
-		mockActor := mocks.NewMockActor(t)
+		mockActor := NewMockActor(t)
 		mockActor.On("HandleMessage", mock.Anything, msg).Return(nil)
 		return mockActor
 	}

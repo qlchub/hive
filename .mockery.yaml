@@ -2,9 +2,9 @@ log-level: info
 formatter: goimports
 template: testify
 
-dir: "{{.InterfaceDir}}/mocks"
-pkgname: "mocks"
-filename: "{{.InterfaceName | snakecase}}.go"
+dir: "{{.InterfaceDir}}"
+pkgname: "hive_test"
+filename: "mock_{{.InterfaceName | snakecase}}_test.go"
 structname: "{{.Mock}}{{.InterfaceName}}"
 
 packages:

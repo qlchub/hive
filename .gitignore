@@ -1,2 +1,2 @@
 coverage.txt
-**/mocks/
+/mock_*_test.go

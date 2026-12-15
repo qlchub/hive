@@ -297,7 +297,7 @@ To run all tests and generate mocks:
 make test
 ```
 
-This command will first run `make generate` to generate mocks based on `.mockery.yaml` and then execute `go test`.
+`make test` runs `make generate` before `go test`. If you run `go test` directly, run `make generate` first. The generated `mock_*_test.go` files belong to the `hive_test` package and are not committed.
 
 ## License
 

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/qlchub/hive/v2"
-	"github.com/qlchub/hive/v2/mocks"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -18,7 +17,7 @@ func TestContext_Getters(t *testing.T) {
 	processCtx, processCancel := context.WithCancel(expectedRegistryCtx)
 	defer processCancel()
 
-	mockDispatcher := mocks.NewMockDispatcher(t)
+	mockDispatcher := NewMockDispatcher(t)
 
 	actorCtx := hive.NewContext(
 		expectedLogger,

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/qlchub/hive/v2"
-	"github.com/qlchub/hive/v2/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -31,13 +30,13 @@ func TestProcess_SimpleActorLifecycle(t *testing.T) {
 	tests := []struct {
 		name               string
 		messagesToDispatch []hive.Message
-		setupMockActor     func(t *testing.T, mockActor *mocks.MockActor, messages []hive.Message)
+		setupMockActor     func(t *testing.T, mockActor *MockActor, messages []hive.Message)
 		waitTimeout        time.Duration
 	}{
 		{
 			name:               "ProcessMultipleMessagesAndShutdown",
 			messagesToDispatch: []hive.Message{msg1, msg2},
-			setupMockActor: func(t *testing.T, mockActor *mocks.MockActor, messages []hive.Message) {
+			setupMockActor: func(t *testing.T, mockActor *MockActor, messages []hive.Message) {
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[0]).Return(nil).Once()
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[1]).Return(nil).Once()
 			},
@@ -46,7 +45,7 @@ func TestProcess_SimpleActorLifecycle(t *testing.T) {
 		{
 			name:               "InitialMessageDeliveryAndSubsequentMessage",
 			messagesToDispatch: []hive.Message{initialMsg, msg1},
-			setupMockActor: func(t *testing.T, mockActor *mocks.MockActor, messages []hive.Message) {
+			setupMockActor: func(t *testing.T, mockActor *MockActor, messages []hive.Message) {
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[0]).Return(nil).Once()
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[1]).Return(nil).Once()
 			},
@@ -55,7 +54,7 @@ func TestProcess_SimpleActorLifecycle(t *testing.T) {
 		{
 			name:               "HandlerErrorDoesNotCrashProcessContinues",
 			messagesToDispatch: []hive.Message{errMsg, okMsgAfterErr},
-			setupMockActor: func(t *testing.T, mockActor *mocks.MockActor, messages []hive.Message) {
+			setupMockActor: func(t *testing.T, mockActor *MockActor, messages []hive.Message) {
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[0]).Return(errors.New("handler failed")).Once()
 				mockActor.On("HandleMessage", mock.AnythingOfType("*hive.Context"), messages[1]).Return(nil).Once()
 			},
@@ -69,7 +68,7 @@ func TestProcess_SimpleActorLifecycle(t *testing.T) {
 			reg.SetLogger(slog.New(slog.NewJSONHandler(io.Discard, nil)))
 			defer reg.GracefulStop()
 
-			mockActorInstance := mocks.NewMockActor(t)
+			mockActorInstance := NewMockActor(t)
 			tc.setupMockActor(t, mockActorInstance, tc.messagesToDispatch)
 
 			reg.MustRegisterActor(actorType, func() hive.Actor { return mockActorInstance })
@@ -96,7 +95,7 @@ func TestProcess_LoopingActorLifecycle(t *testing.T) {
 	tests := []struct {
 		name               string
 		messagesToDispatch []hive.Message
-		setupLoopingActor  func(t *testing.T, mla *mocks.MockLoopingActor, ml *mocks.MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{})
+		setupLoopingActor  func(t *testing.T, mla *MockLoopingActor, ml *MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{})
 		expectedLoopError  error
 		waitTimeout        time.Duration
 		triggerStop        func(stopSignal chan struct{})
@@ -104,7 +103,7 @@ func TestProcess_LoopingActorLifecycle(t *testing.T) {
 		{
 			name:               "ProcessMessagesAndShutdown",
 			messagesToDispatch: []hive.Message{msg1, msg2},
-			setupLoopingActor: func(t *testing.T, mla *mocks.MockLoopingActor, ml *mocks.MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{}) {
+			setupLoopingActor: func(t *testing.T, mla *MockLoopingActor, ml *MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{}) {
 				var processedCount atomic.Int32
 				var capturedActorCtx *hive.Context
 				loopStarted := make(chan struct{})
@@ -137,7 +136,7 @@ func TestProcess_LoopingActorLifecycle(t *testing.T) {
 		{
 			name:               "ActorLoopErrorHandledGracefully",
 			messagesToDispatch: []hive.Message{msg1},
-			setupLoopingActor: func(t *testing.T, mla *mocks.MockLoopingActor, ml *mocks.MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{}) {
+			setupLoopingActor: func(t *testing.T, mla *MockLoopingActor, ml *MockActorLooper, messages []hive.Message) (*atomic.Int32, chan struct{}) {
 				var processedCount atomic.Int32
 				var capturedActorCtx *hive.Context
 				loopStarted := make(chan struct{})
@@ -179,8 +178,8 @@ func TestProcess_LoopingActorLifecycle(t *testing.T) {
 			reg.SetLogger(slog.New(slog.NewJSONHandler(io.Discard, nil)))
 			defer reg.GracefulStop()
 
-			mockLoopingActorInst := mocks.NewMockLoopingActor(t)
-			mockLooperInst := mocks.NewMockActorLooper(t)
+			mockLoopingActorInst := NewMockLoopingActor(t)
+			mockLooperInst := NewMockActorLooper(t)
 
 			processedCounter, controlSignal := tc.setupLoopingActor(t, mockLoopingActorInst, mockLooperInst, tc.messagesToDispatch)
 
@@ -224,8 +223,8 @@ func TestProcess_ActorRestartability(t *testing.T) {
 		producerCallCount.Add(1)
 		currentCallCount := producerCallCount.Load()
 
-		mla := mocks.NewMockLoopingActor(t)
-		looper := mocks.NewMockActorLooper(t)
+		mla := NewMockLoopingActor(t)
+		looper := NewMockActorLooper(t)
 		var capturedActorCtx *hive.Context
 
 		mla.On("NewActorLoop", mock.AnythingOfType("*hive.Context")).
@@ -311,7 +310,7 @@ func TestProcess_Run_InitialMessage_SendFailure_RegistryCtxDone(t *testing.T) {
 	actorID := hive.NewID(actorType, "entity1")
 	initialMsg := newMockMessage(context.Background(), 0, "initial")
 
-	mockActorInstance := mocks.NewMockActor(t)
+	mockActorInstance := NewMockActor(t)
 	producerCallCount := 0
 	reg.MustRegisterActor(actorType, func() hive.Actor {
 		producerCallCount++
@@ -334,7 +333,7 @@ func TestProcess_SendMessage_RegistryContextDone(t *testing.T) {
 	actorType := hive.Type("registryDoneTest")
 	actorID := hive.NewID(actorType, "entity1")
 
-	mockActor := mocks.NewMockActor(t)
+	mockActor := NewMockActor(t)
 	actorProcessedMsg := make(chan struct{})
 
 	mockActor.On("HandleMessage", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
