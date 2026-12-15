@@ -1,3 +1,25 @@
+## [2.0.0](https://github.com/qlchub/hive/compare/v1.2.1...v2.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* migrate Go module path to v2
+* add generic actor registration and typed Ask requests
+
+### Features
+
+* add generic actor registration and typed Ask requests ([01a9550](https://github.com/qlchub/hive/commit/01a95501b110e03793c763dde6744560fc319ccb))
+
+
+### Bug Fixes
+
+* recognize breaking changes in conventional commits ([dd6ca49](https://github.com/qlchub/hive/commit/dd6ca49d768b5c09e727f4e2bea59924d9cd3403))
+
+
+### Build System
+
+* migrate Go module path to v2 ([a18c137](https://github.com/qlchub/hive/commit/a18c137435cd876941739cf197aa52578c105e37))
+
 ## [1.2.1](https://github.com/qlchub/hive/compare/v1.2.0...v1.2.1) (2025-09-16)
 
 
