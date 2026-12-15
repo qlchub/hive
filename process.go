@@ -83,34 +83,35 @@ func (p *process) run(initialMessage Message) {
 		if err != nil {
 			p.actorCtx.Logger().Error("hive.process.run: actor loop exited with error", slog.Any("error", err))
 		}
-	} else {
-		simpleActor := p.actorLogic.(Actor)
-		for {
-			select {
-			case msg, ok := <-p.msgCh:
-				if !ok {
-					p.actorCtx.Logger().Debug("hive.process.run: actor message channel closed, stopping")
-					return
-				}
+		return
+	}
 
-				func() {
-					defer func() {
-						if r := recover(); r != nil {
-							p.actorCtx.Logger().Error("hive.process.run: actor panicked, restarting", "panic", r)
-							newActor := p.producer()
-							p.actorLogic = newActor
-							simpleActor = newActor.(Actor)
-						}
-					}()
+	simpleActor := p.actorLogic.(Actor)
+	handleMessage := func(msg Message) {
+		defer func() {
+			if r := recover(); r != nil {
+				p.actorCtx.Logger().Error("hive.process.run: actor panicked, restarting", "panic", r)
+				p.actorLogic = p.producer()
+				simpleActor = p.actorLogic.(Actor)
+			}
+		}()
 
-					if err := simpleActor.HandleMessage(p.actorCtx, msg); err != nil {
-						p.actorCtx.Logger().Error("hive.process.run: actor message handler error", slog.Any("error", err))
-					}
-				}()
-			case <-p.actorCtx.ProcessCtx().Done():
-				p.actorCtx.Logger().Debug("hive.process.run: actor stopping due to process context done")
+		if err := simpleActor.HandleMessage(p.actorCtx, msg); err != nil {
+			p.actorCtx.Logger().Error("hive.process.run: actor message handler error", slog.Any("error", err))
+		}
+	}
+
+	for {
+		select {
+		case msg, ok := <-p.msgCh:
+			if !ok {
+				p.actorCtx.Logger().Debug("hive.process.run: actor message channel closed, stopping")
 				return
 			}
+			handleMessage(msg)
+		case <-p.actorCtx.ProcessCtx().Done():
+			p.actorCtx.Logger().Debug("hive.process.run: actor stopping due to process context done")
+			return
 		}
 	}
 }
