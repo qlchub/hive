@@ -1,3 +1,10 @@
+## [2.1.0](https://github.com/qlchub/hive/compare/v2.0.1...v2.1.0) (2026-12-15)
+
+
+### Features
+
+* support deferred and supersedable actor requests ([3b9a7bb](https://github.com/qlchub/hive/commit/3b9a7bb9d275e404aa085fc7c3ad4728827667a0))
+
 ## [2.0.1](https://github.com/qlchub/hive/compare/v2.0.0...v2.0.1) (2026-12-15)
 
 
