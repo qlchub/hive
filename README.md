@@ -58,7 +58,7 @@ type GreeterMessage struct {
 type GreeterActor struct{}
 
 // NewGreeterActor is the producer function.
-func NewGreeterActor() hive.Actor {
+func NewGreeterActor() *GreeterActor {
 	return &GreeterActor{}
 }
 
@@ -114,7 +114,7 @@ import (
 // TickerActor is the factory for our looper.
 type TickerActor struct{}
 
-func NewTickerActor() hive.LoopingActor { return &TickerActor{} }
+func NewTickerActor() *TickerActor { return &TickerActor{} }
 
 // NewActorLoop creates the looper instance.
 func (a *TickerActor) NewActorLoop(ctx *hive.Context) hive.ActorLooper {
@@ -168,6 +168,32 @@ func main() {
 	time.Sleep(3 * time.Second)
 }
 ```
+
+### 3. Asking an Actor for a Typed Response
+
+`Ask` takes the response type explicitly and infers the payload type. The payload does not need to implement `Message`.
+
+```go
+type GetUser struct{ ID int }
+type User struct{ Name string }
+
+func (a *UserActor) HandleMessage(ctx *hive.Context, msg hive.Message) error {
+    switch req := msg.(type) {
+    case *hive.Request[GetUser, User]:
+        user, err := a.lookup(req.Context(), req.Payload.ID)
+        req.Response() <- hive.DataResponse[User]{Data: user, Error: err}
+    }
+    return nil
+}
+```
+
+```go
+ctx, cancel := context.WithTimeout(ctx, time.Second)
+defer cancel()
+user, err := registry.Ask[User](ctx, actorID, GetUser{ID: 123})
+```
+
+Send exactly one response, including lookup errors. Returning an error from `HandleMessage` does not reply to the caller. Use a deadline: if no reply arrives, `Ask` waits until the caller's context or the registry is canceled. Cancellation does not retract a queued request. A single late reply will not block the actor.
 
 ## Production-Ready Features
 

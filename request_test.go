@@ -4,10 +4,98 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/qlchub/hive"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestRegistry_Ask(t *testing.T) {
+	type getUser struct{ ID int }
+	type user struct{ Name string }
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	reg := hive.NewRegistry(t.Context())
+	defer reg.GracefulStop()
+	notFound := errors.New("user not found")
+	reg.MustRegisterActor("users", func() *testSimpleActor {
+		return &testSimpleActor{handleMessageFunc: func(_ *hive.Context, msg hive.Message) error {
+			req := msg.(*hive.Request[getUser, user])
+			assert.Same(t, ctx, req.Context())
+			switch req.Payload.ID {
+			case 123:
+				req.Response() <- hive.DataResponse[user]{Data: user{Name: "Ada"}}
+			case 0:
+				close(req.Response())
+			default:
+				req.Response() <- hive.DataResponse[user]{Error: notFound}
+			}
+			return nil
+		}}
+	})
+
+	id := hive.NewID("users", "directory")
+	got, err := reg.Ask[user](ctx, id, getUser{ID: 123})
+	require.NoError(t, err)
+	assert.Equal(t, user{Name: "Ada"}, got)
+
+	_, err = reg.Ask[user](ctx, id, getUser{ID: 456})
+	require.ErrorIs(t, err, notFound)
+
+	_, err = reg.Ask[user](ctx, id, getUser{})
+	require.ErrorContains(t, err, "closed without a response")
+}
+
+func TestRegistry_AskDispatchFailure(t *testing.T) {
+	reg := hive.NewRegistry(t.Context())
+	defer reg.GracefulStop()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	id := hive.NewID("unknown", "1")
+	_, err := reg.Ask[int](ctx, id, "query")
+	require.ErrorContains(t, err, "actor type not registered")
+
+	cancel()
+	_, err = reg.Ask[int](ctx, id, "query")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRegistry_AskCancellation(t *testing.T) {
+	for _, source := range []string{"caller", "registry"} {
+		t.Run(source, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			parent, stop := context.WithCancel(t.Context())
+			defer stop()
+			reg := hive.NewRegistry(parent)
+			defer reg.GracefulStop()
+
+			pending := make(chan *hive.Request[string, int], 1)
+			reg.MustRegisterActor("worker", func() *testSimpleActor {
+				return &testSimpleActor{handleMessageFunc: func(_ *hive.Context, msg hive.Message) error {
+					pending <- msg.(*hive.Request[string, int])
+					if source == "caller" {
+						cancel()
+					} else {
+						stop()
+					}
+					return nil
+				}}
+			})
+
+			_, err := reg.Ask[int](ctx, hive.NewID("worker", "1"), "query")
+			require.ErrorIs(t, err, context.Canceled)
+			req := <-pending
+			select {
+			case req.Response() <- hive.DataResponse[int]{Data: 42}:
+			default:
+				t.Fatal("late response would block")
+			}
+		})
+	}
+}
 
 func TestNewErrorRequest(t *testing.T) {
 	//lint:ignore SA1029 allowed in test

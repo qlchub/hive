@@ -99,7 +99,7 @@ func (l *TickerActorLooper) ActorLoop(msgCh <-chan hive.Message) error {
 type TickerActor struct{}
 
 // NewTickerActor creates a new TickerActor.
-func NewTickerActor() hive.LoopingActor {
+func NewTickerActor() *TickerActor {
 	return &TickerActor{}
 }
 

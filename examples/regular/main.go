@@ -33,7 +33,7 @@ type GreeterActor struct {
 }
 
 // NewGreeterActor creates a new instance of GreeterActor.
-func NewGreeterActor() hive.Actor {
+func NewGreeterActor() *GreeterActor {
 	return &GreeterActor{}
 }
 

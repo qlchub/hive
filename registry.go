@@ -60,28 +60,11 @@ func NewRegistry(ctx context.Context) *Registry {
 // Parameters:
 //   - actorType: The Type identifier for this kind of actor.
 //   - producer: A function that returns a new instance of an object implementing the Actor interface.
-func (r *Registry) MustRegisterActor(actorType Type, producer func() Actor, opts ...Option) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if _, exists := r.actorTypes[actorType]; exists {
-		panic(fmt.Sprintf("hive.Registry.MustRegisterActor: actor type already registered [type=%s]", actorType))
-	}
-
-	options := defaultOptions()
-	for _, opt := range opts {
-		opt(&options)
-	}
-
-	r.actorTypes[actorType] = actorUnit{
-		producer:  func() any { return producer() },
-		isLooping: false,
-		opts:      options,
-	}
-	r.logger.Debug("hive.Registry.MustRegisterActor: actor type registered", "type", actorType, "is_looping", false)
+func (r *Registry) MustRegisterActor[T Actor](actorType Type, producer func() T, opts ...Option) {
+	r.mustRegister(actorType, producer, false, opts...)
 }
 
-func (r *Registry) MustRegisterActorAndRun(actorType Type, producer func() Actor, opts ...Option) (ID, error) {
+func (r *Registry) MustRegisterActorAndRun[T Actor](actorType Type, producer func() T, opts ...Option) (ID, error) {
 	r.MustRegisterActor(actorType, producer, opts...)
 
 	return r.RunActor(actorType)
@@ -100,12 +83,27 @@ func (r *Registry) MustRegisterActorAndRun(actorType Type, producer func() Actor
 // Parameters:
 //   - actorType: The Type identifier for this kind of actor.
 //   - producer: A function that returns a new instance of an object implementing the LoopingActor interface.
-func (r *Registry) MustRegisterLoopingActor(actorType Type, producer func() LoopingActor, opts ...Option) {
+func (r *Registry) MustRegisterLoopingActor[T LoopingActor](actorType Type, producer func() T, opts ...Option) {
+	r.mustRegister(actorType, producer, true, opts...)
+}
+
+func (r *Registry) MustRegisterLoopingActorAndRun[T LoopingActor](actorType Type, producer func() T, opts ...Option) (ID, error) {
+	r.MustRegisterLoopingActor(actorType, producer, opts...)
+
+	return r.RunActor(actorType)
+}
+
+func (r *Registry) mustRegister[T any](actorType Type, producer func() T, isLooping bool, opts ...Option) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	method, kind := "hive.Registry.MustRegisterActor", "actor"
+	if isLooping {
+		method, kind = "hive.Registry.MustRegisterLoopingActor", "looping actor"
+	}
+
 	if _, exists := r.actorTypes[actorType]; exists {
-		panic(fmt.Sprintf("hive.Registry.MustRegisterLoopingActor: looping actor type already registered [type=%s]", actorType))
+		panic(fmt.Sprintf("%s: %s type already registered [type=%s]", method, kind, actorType))
 	}
 
 	options := defaultOptions()
@@ -115,16 +113,10 @@ func (r *Registry) MustRegisterLoopingActor(actorType Type, producer func() Loop
 
 	r.actorTypes[actorType] = actorUnit{
 		producer:  func() any { return producer() },
-		isLooping: true,
+		isLooping: isLooping,
 		opts:      options,
 	}
-	r.logger.Debug("hive.Registry.MustRegisterLoopingActor: looping actor type registered", "type", actorType, "is_looping", true)
-}
-
-func (r *Registry) MustRegisterLoopingActorAndRun(actorType Type, producer func() LoopingActor, opts ...Option) (ID, error) {
-	r.MustRegisterLoopingActor(actorType, producer, opts...)
-
-	return r.RunActor(actorType)
+	r.logger.Debug(method+": "+kind+" type registered", "type", actorType, "is_looping", isLooping)
 }
 
 // DispatchMessage sends a message to the actor identified by the given ID.

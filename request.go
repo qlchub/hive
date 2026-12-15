@@ -1,6 +1,45 @@
 package hive
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+type Request[Q, T any] struct {
+	ActorDataRequest[T]
+	Payload Q
+}
+
+func (r *Registry) Ask[T, Q any](ctx context.Context, id ID, payload Q) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	if err := r.registryCtx.Err(); err != nil {
+		return zero, err
+	}
+
+	responses := make(chan DataResponse[T], 1)
+	req := &Request[Q, T]{
+		ActorDataRequest: NewDataRequest(ctx, responses),
+		Payload:          payload,
+	}
+	if err := r.DispatchMessage(id, req); err != nil {
+		return zero, err
+	}
+
+	select {
+	case response, ok := <-responses:
+		if !ok {
+			return zero, errors.New("hive.Registry.Ask: response channel closed without a response")
+		}
+		return response.Data, response.Error
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case <-r.registryCtx.Done():
+		return zero, r.registryCtx.Err()
+	}
+}
 
 // ActorRequest is a generic request message that embeds BaseMessage.
 // It can be used as a base for more specific request types.

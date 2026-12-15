@@ -28,6 +28,35 @@ func (a *testSimpleActor) HandleMessage(ctx *hive.Context, msg hive.Message) err
 	return args.Error(0)
 }
 
+func TestRegistry_RegisterAndRunConcreteActors(t *testing.T) {
+	reg := hive.NewRegistry(t.Context())
+	actor := mocks.NewMockActor(t)
+	loopingActor := mocks.NewMockLoopingActor(t)
+	looper := mocks.NewMockActorLooper(t)
+	defer reg.GracefulStop()
+
+	handled := make(chan struct{})
+	msg := hive.NewBaseMessage()
+	actor.On("HandleMessage", mock.Anything, msg).Run(func(mock.Arguments) {
+		close(handled)
+	}).Return(nil).Once()
+
+	id, err := reg.MustRegisterActorAndRun("simple", func() *mocks.MockActor { return actor })
+	require.NoError(t, err)
+	require.NoError(t, reg.DispatchMessage(id, msg))
+	select {
+	case <-handled:
+	case <-time.After(time.Second):
+		t.Fatal("actor did not handle the message")
+	}
+
+	loopingActor.On("NewActorLoop", mock.Anything).Return(looper).Once()
+	looper.On("ActorLoop", mock.Anything).Return(nil).Once()
+	loopID, err := reg.MustRegisterLoopingActorAndRun("looping", func() *mocks.MockLoopingActor { return loopingActor })
+	require.NoError(t, err)
+	assert.Equal(t, hive.Type("looping"), loopID.Type)
+}
+
 func TestRegistry_MustRegisterActor_DuplicateRegistration(t *testing.T) {
 	reg := hive.NewRegistry(t.Context())
 	reg.SetLogger(slog.New(slog.NewJSONHandler(io.Discard, nil)))
