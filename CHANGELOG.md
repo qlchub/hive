@@ -1,3 +1,10 @@
+## [2.2.0](https://github.com/qlchub/hive/compare/v2.1.0...v2.2.0) (2026-12-15)
+
+
+### Features
+
+* support existing-only actor messaging and cancel queued requests on loop exit ([999a7aa](https://github.com/qlchub/hive/commit/999a7aa1a9ec5503d453eb24a71daeacf21e034e))
+
 ## [2.1.0](https://github.com/qlchub/hive/compare/v2.0.1...v2.1.0) (2026-12-15)
 
 
